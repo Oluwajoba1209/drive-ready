@@ -1,0 +1,210 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Ready to Drive?</title>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+      background: linear-gradient(135deg, #0f2027, #203a43, #2c5364);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 20px;
+      color: #222;
+    }
+    .card {
+      background: #fff;
+      border-radius: 16px;
+      padding: 32px;
+      max-width: 480px;
+      width: 100%;
+      box-shadow: 0 20px 50px rgba(0,0,0,0.35);
+      text-align: center;
+    }
+    h1 { margin: 0 0 8px; font-size: 1.8rem; color: #203a43; }
+    p.sub { margin: 0 0 20px; color: #555; }
+    .timer {
+      font-size: 0.95rem;
+      font-weight: 600;
+      color: #2c5364;
+      margin-bottom: 16px;
+    }
+    .timer.low { color: #d9534f; }
+    .question {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      margin: 10px 0;
+      padding: 12px 16px;
+      border: 2px solid #e3e8ee;
+      border-radius: 10px;
+      font-size: 1.3rem;
+      font-weight: 600;
+    }
+    .question.right { border-color: #3c9d5d; background: #effaf2; }
+    .question.wrong { border-color: #d9534f; background: #fff2f0; }
+    .question input {
+      width: 100px;
+      padding: 8px 10px;
+      font-size: 1.2rem;
+      border: 2px solid #ccd;
+      border-radius: 8px;
+      text-align: center;
+    }
+    .question input:focus { outline: none; border-color: #2c5364; }
+    button {
+      margin-top: 16px;
+      padding: 12px 24px;
+      font-size: 1rem;
+      border: none;
+      border-radius: 10px;
+      background: #2c5364;
+      color: #fff;
+      cursor: pointer;
+    }
+    button:hover { background: #203a43; }
+    button:disabled { background: #9aa; cursor: not-allowed; }
+    .message {
+      margin-top: 20px;
+      padding: 16px;
+      border-radius: 10px;
+      font-size: 1.1rem;
+    }
+    .message.pass { background: #effaf2; color: #1f6b3a; border-left: 5px solid #3c9d5d; }
+    .message.fail { background: #fff2f0; color: #8a2a26; border-left: 5px solid #d9534f; }
+    .message .big { font-size: 1.5rem; font-weight: 700; margin-bottom: 6px; }
+    .disclaimer { margin-top: 20px; font-size: 0.78rem; color: #888; }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <h1>🚗 Ready to Drive?</h1>
+    <p class="sub">Answer three quick sums correctly to pass the check.</p>
+
+    <div id="timer" class="timer"></div>
+    <form id="quizForm" autocomplete="off">
+      <div id="questions"></div>
+      <button type="submit" id="submitBtn">Check my answers</button>
+    </form>
+
+    <div id="message"></div>
+    <button id="retryBtn" style="display:none">Try new questions</button>
+
+    <p class="disclaimer">
+      Just for fun. This quiz can't tell whether you've had alcohol or drugs or are too tired to drive.
+      If you're in any doubt, don't drive.
+    </p>
+  </div>
+
+  <script>
+    let token = null;
+    let timerId = null;
+
+    const questionsEl = document.getElementById("questions");
+    const messageEl = document.getElementById("message");
+    const submitBtn = document.getElementById("submitBtn");
+    const retryBtn = document.getElementById("retryBtn");
+    const timerEl = document.getElementById("timer");
+
+    function startTimer(seconds) {
+      clearInterval(timerId);
+      let left = seconds;
+      const tick = () => {
+        timerEl.textContent = `⏱ ${left}s left`;
+        timerEl.classList.toggle("low", left <= 10);
+        if (left <= 0) {
+          clearInterval(timerId);
+          submitAnswers(); // auto-submit when time runs out
+        }
+        left--;
+      };
+      tick();
+      timerId = setInterval(tick, 1000);
+    }
+
+    async function loadQuiz() {
+      messageEl.innerHTML = "";
+      retryBtn.style.display = "none";
+      submitBtn.style.display = "";
+      submitBtn.disabled = false;
+
+      const res = await fetch("/api/quiz");
+      const quiz = await res.json();
+      token = quiz.token;
+
+      questionsEl.innerHTML = quiz.questions.map((q, i) => `
+        <div class="question" id="q${i}">
+          <span>${q} =</span>
+          <input type="text" inputmode="numeric" pattern="-?[0-9]*" aria-label="Answer to ${q}" required>
+        </div>`).join("");
+
+      questionsEl.querySelector("input").focus();
+      startTimer(quiz.timeLimitSeconds);
+    }
+
+    async function submitAnswers() {
+      if (submitBtn.disabled) return;
+      submitBtn.disabled = true;
+      clearInterval(timerId);
+
+      const inputs = [...questionsEl.querySelectorAll("input")];
+      const answers = inputs.map(input => input.value);
+      inputs.forEach(input => (input.disabled = true));
+
+      const res = await fetch("/api/check", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ token, answers }),
+      });
+      const result = await res.json();
+
+      if (!result.ok) {
+        messageEl.innerHTML = `<div class="message fail">${result.error}</div>`;
+      } else {
+        result.results.forEach((right, i) => {
+          document.getElementById(`q${i}`).classList.add(right ? "right" : "wrong");
+        });
+
+        if (result.passed) {
+          messageEl.innerHTML = `
+            <div class="message pass">
+              <div class="big">✅ You're in the right frame of mind to drive.</div>
+              All three correct in ${result.secondsTaken} seconds. Drive safely!
+            </div>`;
+        } else if (result.timedOut) {
+          messageEl.innerHTML = `
+            <div class="message fail">
+              <div class="big">⏰ Time's up.</div>
+              Take a moment, then try again.
+            </div>`;
+        } else {
+          const correct = result.results.filter(Boolean).length;
+          messageEl.innerHTML = `
+            <div class="message fail">
+              <div class="big">❌ Not quite. ${correct} of 3 correct.</div>
+              Take a breather and try again with new questions.
+            </div>`;
+        }
+      }
+
+      submitBtn.style.display = "none";
+      retryBtn.style.display = "";
+      retryBtn.textContent = result.passed ? "Take the test again" : "Try new questions";
+    }
+
+    document.getElementById("quizForm").addEventListener("submit", e => {
+      e.preventDefault();
+      submitAnswers();
+    });
+    retryBtn.addEventListener("click", loadQuiz);
+
+    loadQuiz();
+  </script>
+</body>
+</html>

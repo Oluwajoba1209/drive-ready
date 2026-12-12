@@ -1,0 +1,17 @@
+{
+  "name": "ready-to-drive",
+  "version": "1.0.0",
+  "description": "Answer three quick sums to check you're in the right frame of mind to drive",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "test": "node --test test/*.test.js"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "dependencies": {
+    "express": "^4.21.2"
+  },
+  "license": "MIT"
+}
