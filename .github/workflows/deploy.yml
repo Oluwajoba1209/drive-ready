@@ -9,34 +9,36 @@ permissions:
   contents: read
 
 env:
-  REGISTRY: devopslearningacr123.azurecr.io
-  ACR_NAME: devopslearningacr123
+  REGISTRY: driveready.azurecr.io
   IMAGE: drive-ready
   RESOURCE_GROUP: devops-learning-rg
-  WEBAPP: drive-ready-app
+  CLUSTER: drive-ready-aks
 
 jobs:
   deploy:
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@v4
 
       - name: Log in to Azure
-        uses: azure/login@v3
+        uses: azure/login@v2
         with:
           client-id: ${{ secrets.AZURE_CLIENT_ID }}
           tenant-id: ${{ secrets.AZURE_TENANT_ID }}
           subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
 
       - name: Log in to the registry
-        run: az acr login --name $ACR_NAME
+        run: az acr login --name driveready
 
       - name: Build and push image
         run: |
           docker build --platform linux/amd64 -t $REGISTRY/$IMAGE:${{ github.sha }} .
           docker push $REGISTRY/$IMAGE:${{ github.sha }}
 
-      - name: Deploy to App Service
+      - name: Connect to the cluster
+        run: az aks get-credentials --resource-group $RESOURCE_GROUP --name $CLUSTER
+
+      - name: Deploy to AKS
         run: |
-          az webapp config set --resource-group $RESOURCE_GROUP --name $WEBAPP \
-            --linux-fx-version "DOCKER|$REGISTRY/$IMAGE:${{ github.sha }}"
+          kubectl set image deployment/drive-ready drive-ready=$REGISTRY/$IMAGE:${{ github.sha }}
+          kubectl rollout status deployment/drive-ready --timeout=120s
